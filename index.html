@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PromptFlow — Open-Source Web Teleprompter</title>
+  <style>
+    :root {
+      --bg: #0d0f12;
+      --panel: #161a20;
+      --border: #262c36;
+      --text: #f3f5f8;
+      --muted: #9aa4b2;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 20px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      font-weight: 700;
+      font-size: 1.05rem;
+      letter-spacing: -0.02em;
+    }
+
+    .stats {
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    input[type="range"] {
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    button {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 7px 14px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    button:hover { border-color: var(--muted); }
+
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      font-weight: 600;
+    }
+
+    button.primary:hover { background: var(--accent-hover); }
+
+    button.active {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    main {
+      flex: 1;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    #editor-view {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      padding: 20px;
+      max-width: 900px;
+      width: 100%;
+      margin: 0 auto;
+      gap: 12px;
+    }
+
+    textarea {
+      flex: 1;
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+      font-size: 1.05rem;
+      line-height: 1.6;
+      resize: none;
+      outline: none;
+    }
+
+    textarea:focus { border-color: var(--accent); }
+
+    #prompter-view {
+      display: none;
+      flex: 1;
+      position: relative;
+      overflow-y: auto;
+      scroll-behavior: auto;
+    }
+
+    .guide-line {
+      position: fixed;
+      top: 32%;
+      left: 0;
+      right: 0;
+      height: 2px;
+      background: rgba(59, 130, 246, 0.35);
+      pointer-events: none;
+      z-index: 5;
+    }
+
+    #script-output {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 32vh 32px 68vh;
+      font-size: 48px;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      word-wrap: break-word;
+    }
+
+    .mirrored {
+      transform: scaleX(-1);
+    }
+
+    .hidden { display: none !important; }
+
+    .hint {
+      font-size: 0.8rem;
+      color: var(--muted);
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <span class="brand">PromptFlow</span>
+      <span class="stats" id="stats"> · 0 words · ~0s</span>
+    </div>
+
+    <div class="controls" id="editor-controls">
+      <button class="primary" id="start-btn">Start Prompter</button>
+    </div>
+
+    <div class="controls hidden" id="prompter-controls">
+      <button class="primary" id="play-btn">Play</button>
+      <button id="reset-btn">Reset</button>
+      <label>Speed <input type="range" id="speed-range" min="1" max="12" step="0.5" value="3.5" /></label>
+      <label>Size <input type="range" id="size-range" min="24" max="84" value="48" /></label>
+      <button id="mirror-btn">Mirror</button>
+      <button id="edit-btn">Edit Script</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="editor-view">
+      <textarea id="script-input" placeholder="Paste or type your script here..."></textarea>
+      <div class="hint">Shortcuts in prompter mode: Space (Play/Pause) · ↑/↓ (Speed) · M (Mirror) · R (Reset) · Esc (Edit)</div>
+    </section>
+
+    <section id="prompter-view">
+      <div class="guide-line"></div>
+      <div id="script-output"></div>
+    </section>
+  </main>
+
+  <script>
+    const scriptInput = document.getElementById("script-input");
+    const scriptOutput = document.getElementById("script-output");
+    const statsEl = document.getElementById("stats");
+    const editorView = document.getElementById("editor-view");
+    const prompterView = document.getElementById("prompter-view");
+    const editorControls = document.getElementById("editor-controls");
+    const prompterControls = document.getElementById("prompter-controls");
+
+    const startBtn = document.getElementById("start-btn");
+    const playBtn = document.getElementById("play-btn");
+    const resetBtn = document.getElementById("reset-btn");
+    const mirrorBtn = document.getElementById("mirror-btn");
+    const editBtn = document.getElementById("edit-btn");
+    const speedRange = document.getElementById("speed-range");
+    const sizeRange = document.getElementById("size-range");
+
+    let isPlaying = false;
+    let isPrompterMode = false;
+    let rafId = null;
+    let lastTime = 0;
+
+    // Load saved script from localStorage
+    const saved = localStorage.getItem("promptflow_script");
+    if (saved) scriptInput.value = saved;
+
+    function updateStats() {
+      const text = scriptInput.value.trim();
+      const words = text ? text.split(/\s+/).length : 0;
+      const seconds = Math.round((words / 130) * 60);
+      const mins = Math.floor(seconds / 60);
+      const remSec = seconds % 60;
+      const timeStr = mins > 0 ? `${mins}m ${remSec}s` : `${remSec}s`;
+      statsEl.textContent = ` · ${words} words · ~${timeStr}`;
+      localStorage.setItem("promptflow_script", scriptInput.value);
+    }
+
+    function scrollStep(timestamp) {
+      if (!isPlaying) return;
+      if (!lastTime) lastTime = timestamp;
+      const delta = (timestamp - lastTime) / 1000;
+      lastTime = timestamp;
+
+      const pixelsPerSecond = parseFloat(speedRange.value) * 18;
+      prompterView.scrollTop += pixelsPerSecond * delta;
+
+      if (prompterView.scrollTop + prompterView.clientHeight >= prompterView.scrollHeight - 2) {
+        togglePlay(false);
+        return;
+      }
+      rafId = requestAnimationFrame(scrollStep);
+    }
+
+    function togglePlay(forceState) {
+      isPlaying = typeof forceState === "boolean" ? forceState : !isPlaying;
+      playBtn.textContent = isPlaying ? "Pause" : "Play";
+      if (isPlaying) {
+        lastTime = 0;
+        rafId = requestAnimationFrame(scrollStep);
+      } else if (rafId) {
+        cancelAnimationFrame(rafId);
+      }
+    }
+
+    function enterPrompter() {
+      const text = scriptInput.value.trim();
+      if (!text) return;
+      isPrompterMode = true;
+      scriptOutput.textContent = text;
+      scriptOutput.style.fontSize = `${sizeRange.value}px`;
+      editorView.style.display = "none";
+      prompterView.style.display = "block";
+      editorControls.classList.add("hidden");
+      prompterControls.classList.remove("hidden");
+      prompterView.scrollTop = 0;
+    }
+
+    function exitPrompter() {
+      togglePlay(false);
+      isPrompterMode = false;
+      prompterView.style.display = "none";
+      editorView.style.display = "flex";
+      prompterControls.classList.add("hidden");
+      editorControls.classList.remove("hidden");
+    }
+
+    scriptInput.addEventListener("input", updateStats);
+    startBtn.addEventListener("click", enterPrompter);
+    editBtn.addEventListener("click", exitPrompter);
+    playBtn.addEventListener("click", () => togglePlay());
+    resetBtn.addEventListener("click", () => {
+      togglePlay(false);
+      prompterView.scrollTop = 0;
+    });
+
+    sizeRange.addEventListener("input", () => {
+      scriptOutput.style.fontSize = `${sizeRange.value}px`;
+    });
+
+    mirrorBtn.addEventListener("click", () => {
+      scriptOutput.classList.toggle("mirrored");
+      mirrorBtn.classList.toggle("active");
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (!isPrompterMode) return;
+      if (e.code === "Space") {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.code === "ArrowUp") {
+        e.preventDefault();
+        speedRange.value = Math.min(12, parseFloat(speedRange.value) + 0.5);
+      } else if (e.code === "ArrowDown") {
+        e.preventDefault();
+        speedRange.value = Math.max(1, parseFloat(speedRange.value) - 0.5);
+      } else if (e.key.toLowerCase() === "m") {
+        mirrorBtn.click();
+      } else if (e.key.toLowerCase() === "r") {
+        resetBtn.click();
+      } else if (e.code === "Escape") {
+        exitPrompter();
+      }
+    });
+
+    updateStats();
+  </script>
+</body>
+</html>
